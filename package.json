@@ -1,0 +1,10 @@
+{
+  "name": "liuguang",
+  "version": "1.0.0",
+  "private": true,
+  "description": "流光 · 个人 AI 视频播放器（手机 / 电视网页应用）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

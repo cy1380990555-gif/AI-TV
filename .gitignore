@@ -1,0 +1,8 @@
+node_modules/
+dist/
+shots/
+data/sources.json
+data/subs.json
+data/subs/
+*.log
+.DS_Store
