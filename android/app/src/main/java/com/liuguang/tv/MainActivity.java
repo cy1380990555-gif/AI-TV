@@ -29,6 +29,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -70,6 +73,9 @@ public class MainActivity extends Activity {
   private final Handler ui = new Handler(Looper.getMainLooper());
   private boolean checking = false;
   private boolean receiverRegistered = false;
+  private AlertDialog downloadDialog;
+  private ProgressBar downloadBar;
+  private TextView downloadLabel;
   private final Map<String, String> mimes = new HashMap<>();
 
   private final BroadcastReceiver installReceiver = new BroadcastReceiver() {
@@ -395,35 +401,99 @@ public class MainActivity extends Activity {
       .show();
   }
 
+  private int dp(int v) {
+    return Math.round(v * getResources().getDisplayMetrics().density);
+  }
+
+  /* 下载进度弹窗：横向进度条 + 百分比与已下载大小 */
+  private void showDownloadDialog(final String tag, final long size) {
+    ui.post(() -> {
+      LinearLayout box = new LinearLayout(this);
+      box.setOrientation(LinearLayout.VERTICAL);
+      int pad = dp(20);
+      box.setPadding(pad, pad, pad, pad);
+      downloadLabel = new TextView(this);
+      downloadLabel.setText("正在下载 v" + tag + " …");
+      box.addView(downloadLabel);
+      downloadBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+      downloadBar.setMax(100);
+      downloadBar.setProgress(0);
+      if (size <= 0) downloadBar.setIndeterminate(true);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      lp.topMargin = dp(14);
+      box.addView(downloadBar, lp);
+      downloadDialog = new AlertDialog.Builder(this)
+        .setTitle("正在更新")
+        .setView(box)
+        .setCancelable(false)
+        .create();
+      downloadDialog.show();
+    });
+  }
+
+  private void updateDownloadDialog(final String tag, final long total, final long size) {
+    ui.post(() -> {
+      if (downloadDialog == null || !downloadDialog.isShowing() || downloadBar == null) return;
+      if (size > 0) {
+        int pct = (int) Math.min(100, total * 100 / size);
+        downloadBar.setProgress(pct);
+        downloadLabel.setText("正在下载 v" + tag + " … " + pct + "%（"
+          + String.format(Locale.ROOT, "%.1f", total / 1048576.0) + " / "
+          + String.format(Locale.ROOT, "%.1f", size / 1048576.0) + " MB）");
+      } else {
+        downloadLabel.setText("正在下载 v" + tag + " … "
+          + String.format(Locale.ROOT, "%.1f", total / 1048576.0) + " MB");
+      }
+    });
+  }
+
+  private void closeDownloadDialog() {
+    ui.post(() -> {
+      if (downloadDialog != null) {
+        try { if (downloadDialog.isShowing()) downloadDialog.dismiss(); } catch (Exception ignored) {}
+      }
+      downloadDialog = null;
+      downloadBar = null;
+      downloadLabel = null;
+    });
+  }
+
   private void downloadAndInstall(final String tag, final String url, final long size) {
-    toast("开始下载 v" + tag);
+    showDownloadDialog(tag, size);
     new Thread(() -> {
       File file = new File(getCacheDir(), "liuguang-" + tag + ".apk");
       try {
         HttpURLConnection c = open(url);
         int code = c.getResponseCode();
         if (code != 200) throw new IOException("HTTP " + code);
+        long totalSize = size > 0 ? size : c.getContentLengthLong();
         try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(file)) {
           byte[] buf = new byte[16384];
           long total = 0;
-          int lastPct = -10;
+          long lastShown = 0;
+          int lastPct = -1;
           int len;
           while ((len = in.read(buf)) > 0) {
             out.write(buf, 0, len);
             total += len;
-            if (size > 0) {
-              int pct = (int) (total * 100 / size);
-              if (pct >= lastPct + 10) {
+            if (totalSize > 0) {
+              int pct = (int) Math.min(100, total * 100 / totalSize);
+              if (pct != lastPct) {
                 lastPct = pct;
-                final int p = pct;
-                ui.post(() -> toast("正在下载 " + p + "%"));
+                updateDownloadDialog(tag, total, totalSize);
               }
+            } else if (total - lastShown >= 262144) {
+              lastShown = total;
+              updateDownloadDialog(tag, total, 0);
             }
           }
         }
         c.disconnect();
+        closeDownloadDialog();
         ui.post(() -> installApk(file));
       } catch (Exception e) {
+        closeDownloadDialog();
         ui.post(() -> toast("下载失败，请稍后再试"));
       }
     }, "update-download").start();
