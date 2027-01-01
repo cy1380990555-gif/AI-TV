@@ -666,13 +666,19 @@
         <span class="pill" id="aiPill">…</span>
       </div>
 
+      <div class="dr-sec">版本与更新</div>
+      <div class="pref">
+        <div>版本<small id="updInfo">当前版本 v1.0.2</small></div>
+        <button class="btn-mini" id="btnUpdate">检查更新</button>
+      </div>
+
       <div class="dr-sec">数据</div>
       <div class="pref">
         <div>观看记录与对话<small>只保存在这台设备上</small></div>
         <button class="btn-mini" id="clearData">清除</button>
       </div>
 
-      <p class="dr-foot">流光 1.0.0<br>内置影片来自 Blender 基金会开源电影与 Internet Archive</p>
+      <p class="dr-foot">流光 1.0.2<br>内置影片来自 Blender 基金会开源电影与 Internet Archive</p>
     </div>
   </aside>
 
@@ -1516,6 +1522,110 @@
   bindHold($('#micFab'), 'home', () => openVoice());
   bindHold($('#vHold'), 'sheet', () => toast('按住不放，再说话'));
 
+  /* ---------------- 版本与更新 ---------------- */
+  const APP_VERSION = '1.0.2';
+  const UPDATE_RELEASE_API = 'https://api.github.com/repos/cy1380990555-gif/AI-TV/releases/latest';
+  const UPDATE_CACHE_KEY = 'lg_update_v2';
+  const upd = { checking: false, info: null };
+
+  function parseVer(v){
+    return String(v || '').replace(/^v/i, '').trim().split('.').map(n => parseInt(n, 10) || 0);
+  }
+  function isNewerVer(a, b){
+    const x = parseVer(a), y = parseVer(b);
+    for (let i = 0; i < Math.max(x.length, y.length, 3); i++){
+      const p = x[i] || 0, q = y[i] || 0;
+      if (p !== q) return p > q;
+    }
+    return false;
+  }
+  function hasApkBridge(){
+    return !!(window.LGAndroid && window.LGAndroid.checkUpdate);
+  }
+  async function fetchLatestRelease(){
+    const r = await fetch(UPDATE_RELEASE_API, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? '检查太频繁了，过一会儿再试' : '连不上更新服务器（HTTP ' + r.status + '）');
+    const d = await r.json();
+    const latest = String(d.tag_name || '').replace(/^v/i, '').trim();
+    const assets = Array.isArray(d.assets) ? d.assets : [];
+    const apk = assets.find(a => /\.apk$/i.test(a.name || ''));
+    const note = String(d.body || '').split(/\r?\n/)
+      .map(s => s.replace(/^[#*\-\s]+/, '').trim())
+      .filter(s => s && !/^v?\d+\.\d+/.test(s))[0] || '';
+    return {
+      latest,
+      hasUpdate: !!latest && isNewerVer(latest, APP_VERSION),
+      notes: note.slice(0, 60),
+      apkUrl: apk ? String(apk.browser_download_url || '') : '',
+      apkSize: apk ? Number(apk.size || 0) : 0,
+      pageUrl: d.html_url || 'https://github.com/cy1380990555-gif/AI-TV/releases/latest'
+    };
+  }
+  function renderUpdate(){
+    const btn = $('#btnUpdate'), info = $('#updInfo');
+    if (!btn || !info) return;
+    btn.disabled = upd.checking;
+    if (upd.checking){ info.textContent = '正在检查…'; return; }
+    const u = upd.info;
+    if (u && u.hasUpdate){
+      const size = u.apkSize ? ' · ' + (u.apkSize / 1048576).toFixed(1) + ' MB' : '';
+      info.textContent = `发现新版本 v${u.latest}${u.notes ? '：' + u.notes : ''}${size}`;
+      btn.textContent = '立即更新';
+    } else if (u){
+      info.textContent = `已是最新版本 v${APP_VERSION}`;
+      btn.textContent = '检查更新';
+    } else {
+      info.textContent = `当前版本 v${APP_VERSION}`;
+      btn.textContent = '检查更新';
+    }
+  }
+  async function checkUpdate(manual){
+    if (hasApkBridge()){
+      if (manual) toast('正在检查更新…');
+      window.LGAndroid.checkUpdate();
+      return;
+    }
+    if (upd.checking) return;
+    upd.checking = true; renderUpdate();
+    try {
+      const info = await fetchLatestRelease();
+      upd.info = info;
+      store.set(UPDATE_CACHE_KEY, { t: Date.now(), info });
+      if (info.hasUpdate) toast(`发现新版本 v${info.latest}，点「立即更新」`);
+      else if (manual) toast(`已是最新版本 v${APP_VERSION}`);
+    } catch (e) {
+      if (manual) toast(e.message || '检查更新失败');
+    } finally {
+      upd.checking = false; renderUpdate();
+    }
+  }
+  async function applyWebUpdate(){
+    const info = upd.info || {};
+    toast(info.hasUpdate ? `正在更新到 v${info.latest}…` : '正在刷新…');
+    try {
+      if ('serviceWorker' in navigator){
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update();
+      }
+    } catch (_) {}
+    setTimeout(() => location.reload(), 500);
+  }
+  $('#btnUpdate').addEventListener('click', () => {
+    if (hasApkBridge()){ checkUpdate(true); return; }
+    if (upd.info && upd.info.hasUpdate){ applyWebUpdate(); return; }
+    checkUpdate(true);
+  });
+  function autoCheckUpdate(){
+    if (hasApkBridge()) return;   // 安装版由 App 自己检查更新
+    const c = store.get(UPDATE_CACHE_KEY, null);
+    if (c && c.info && Date.now() - (c.t || 0) < 6 * 3600 * 1000){
+      upd.info = c.info; renderUpdate();
+      if (c.info.hasUpdate) setTimeout(() => toast(`发现新版本 v${c.info.latest}，右上角设置里可更新`), 2500);
+      return;
+    }
+    setTimeout(() => checkUpdate(false), 1500);
+  }
+
   /* ---------------- 设置 ---------------- */
   function renderSources(){
     const box = $('#srcList');
@@ -1648,6 +1758,7 @@
   });
   function openDrawer(){
     renderSources();
+    renderUpdate();
     $('#scrim').classList.add('show');
     $('#drawer').classList.add('show');
   }
@@ -1756,6 +1867,8 @@
     if ('serviceWorker' in navigator){
       try { navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch (_) {}
     }
+    renderUpdate();
+    autoCheckUpdate();
   }
   boot();
 })();

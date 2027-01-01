@@ -2,7 +2,7 @@
 
 自用的视频播放器：AI 找片、语音输入、真实播放、继续观看，像 Apple TV 的深色风格。手机和电视都能用（可安装的网页应用）。
 
-当前版本：**1.0.0**
+当前版本：**1.0.2**
 
 ## 功能
 
@@ -15,6 +15,7 @@
 - **订阅源**：粘贴 m3u / m3u8 频道列表或影视订阅接口（JSON），自动导入条目并抽查连通性
 - **设置**：片源管理、订阅源管理、AI 状态、清除本机数据
 - **大屏 / 电视**：窗口变宽自动铺满，支持方向键 + 确认键 + 返回键导航
+- **更新**：设置里有「版本与更新」。安卓安装版打开后自动检查新版本，弹窗提示，点「立即更新」自动下载并安装；网页版和本地版点「立即更新」刷新到新版本
 - **可安装**：带应用清单和离线缓存（PWA），手机浏览器可"添加到主屏幕"
 
 ## 运行
@@ -58,10 +59,25 @@ Windows 双击 `start.bat`，macOS / Linux 运行 `./start.sh`。
 server.js            本地服务（静态页面 + 接口）
 data/catalog.json    内置片库
 public/              网页应用（index.html、离线缓存、海报、hls.js）
+android/             安卓安装版工程（内置网页 + 自动更新）
+tools/               静态版生成脚本（GitHub Pages 和安卓内置页共用）
 start.sh / start.bat 启动脚本
 docs/                说明和截图（不参与运行）
 prototype.html       最早的单文件原型
 ```
+
+## 打包安卓安装版
+
+安装好 JDK 17 和 Android SDK（platform 34、build-tools 34.0.0）后：
+
+```bash
+node tools/build-static.js android/app/src/main/assets/web
+cd android
+ANDROID_HOME=/你的/android/sdk gradle assembleDebug
+# 生成的 APK 在 android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+发新版本时：改 `versionCode` / `versionName`（`android/app/build.gradle`）和 `APP_VERSION`（`public/index.html`），提交并打 tag，再把新 APK 传到 GitHub Releases。App 会自己找到这个新版本。
 
 ## 接口
 

@@ -1,5 +1,5 @@
 /* 流光 service worker：缓存应用外壳，支持安装与离线打开界面 */
-const CACHE = 'liuguang-v3';
+const CACHE = 'liuguang-v4';
 const SHELL = [
   '/',
   '/index.html',
