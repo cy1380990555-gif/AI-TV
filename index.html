@@ -344,6 +344,31 @@
   .p-eps button.active{background:#f5f5f7;color:#111;border-color:#f5f5f7;font-weight:700}
   .p-eps.hidden{display:none}
 
+  /* 播放手势与 Apple TV 风格控制层 */
+  .p-dim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:1;transition:opacity .12s}
+  .p-gesture{position:absolute;inset:0;z-index:2;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .p-top,.p-bottom,.p-center{transition:opacity .3s ease,transform .3s ease,background .2s}
+  .player.ctl-hidden .p-gesture{cursor:none}
+  .player.ctl-hidden .p-top,.player.ctl-hidden .p-bottom{opacity:0;pointer-events:none}
+  .player.ctl-hidden .p-center{opacity:0;pointer-events:none;transform:translate(-50%,-50%) scale(.86)}
+  .player.ctl-hidden .p-top{transform:translateY(-8px)}
+  .player.ctl-hidden .p-bottom{transform:translateY(8px)}
+  .p-hud{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.96);z-index:4;
+    min-width:132px;max-width:80%;padding:16px 22px;border-radius:18px;text-align:center;
+    background:rgba(18,18,22,.62);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+    border:1px solid rgba(255,255,255,.12);color:#fff;opacity:0;pointer-events:none;
+    transition:opacity .18s,transform .18s;font-variant-numeric:tabular-nums}
+  .p-hud.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .p-hud .hud-ico{font-size:11.5px;letter-spacing:1px;color:rgba(235,235,245,.72);margin-bottom:6px}
+  .p-hud .hud-num{font-size:25px;font-weight:700;letter-spacing:.3px;line-height:1.1}
+  .p-hud .hud-sub{font-size:11.5px;color:rgba(235,235,245,.72);margin-top:6px}
+  .p-hud .hud-bar{height:4px;border-radius:4px;background:rgba(255,255,255,.22);margin-top:11px;overflow:hidden}
+  .p-hud .hud-bar i{display:block;height:100%;background:#fff;border-radius:4px;width:0}
+  .overlay.player.fs{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;border-radius:0;z-index:999;opacity:1;transform:none;pointer-events:auto}
+  .player.fs .p-top{padding-top:calc(14px + env(safe-area-inset-top));padding-left:calc(max(18px,3vw) + env(safe-area-inset-left));padding-right:calc(max(18px,3vw) + env(safe-area-inset-right))}
+  .player.fs .p-bottom{padding-bottom:calc(18px + env(safe-area-inset-bottom));padding-left:calc(max(18px,3vw) + env(safe-area-inset-left));padding-right:calc(max(18px,3vw) + env(safe-area-inset-right))}
+  .player.fs .p-center{width:84px;height:84px}
+
   /* voice chat sheet */
   @keyframes blink{50%{opacity:0}}
   @keyframes wave{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
@@ -583,6 +608,9 @@
   <section class="overlay player" id="player">
     <div class="p-bg" id="pBg"></div>
     <video class="p-video" id="pVideo" playsinline preload="metadata"></video>
+    <div class="p-dim" id="pDim"></div>
+    <div class="p-gesture" id="pGesture"></div>
+    <div class="p-hud" id="pHud"></div>
     <div class="p-top">
       <button class="ov-back" id="pBack" style="position:static" aria-label="返回">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
@@ -991,7 +1019,9 @@
 
   /* ---------------- 播放器（真实 video） ---------------- */
   const video = $('#pVideo');
-  const pState = { item: null, ep: 1, speed: 1, pendingSeek: 0, lastSave: 0, msgTimer: null, hls: null };
+  const pState = { item: null, ep: 1, speed: 1, pendingSeek: 0, lastSave: 0, msgTimer: null, hls: null,
+    ctlTimer: null, hudTimer: null, brightness: 1, volume: 1, gesture: null }; 
+  let fakeFs = false;
   function destroyHls(){
     if (pState.hls){ try { pState.hls.destroy(); } catch (_) {} pState.hls = null; }
   }
@@ -1009,6 +1039,234 @@
     clearTimeout(pState.msgTimer);
     $('#pMsg').classList.remove('show');
   }
+  function clampNum(v, a, b){ return Math.max(a, Math.min(b, v)); }
+
+  /* ---------------- 控制条自动隐藏 ---------------- */
+  function wakeControls(){
+    const pl = $('#player');
+    if (!pl) return;
+    pl.classList.remove('ctl-hidden');
+    clearTimeout(pState.ctlTimer);
+    if (pState.item && !video.paused){
+      pState.ctlTimer = setTimeout(() => {
+        if (!pState.item || video.paused || pState.gesture) return;
+        pl.classList.add('ctl-hidden');
+      }, 3500);
+    }
+  }
+  function hideControlsNow(){
+    clearTimeout(pState.ctlTimer);
+    $('#player').classList.add('ctl-hidden');
+  }
+  function toggleControls(){
+    if ($('#player').classList.contains('ctl-hidden')) wakeControls();
+    else hideControlsNow();
+  }
+
+  /* ---------------- HUD ---------------- */
+  function showHud(ico, num, sub, bar){
+    const el = $('#pHud');
+    el.innerHTML = (ico ? `<div class="hud-ico">${ico}</div>` : '')
+      + (num ? `<div class="hud-num">${num}</div>` : '')
+      + (sub ? `<div class="hud-sub">${sub}</div>` : '')
+      + (bar != null ? `<div class="hud-bar"><i style="width:${Math.round(bar * 100)}%"></i></div>` : '');
+    el.classList.add('show');
+    clearTimeout(pState.hudTimer);
+  }
+  function hideHud(delay){
+    clearTimeout(pState.hudTimer);
+    if (delay) pState.hudTimer = setTimeout(() => $('#pHud').classList.remove('show'), delay);
+    else $('#pHud').classList.remove('show');
+  }
+
+  /* ---------------- 亮度 / 音量 ---------------- */
+  function LG(){ return (window.LGAndroid && window.LGAndroid.enterPlayer) ? window.LGAndroid : null; }
+  function applyBrightness(b){
+    b = clampNum(b, 0.08, 1);
+    pState.brightness = b;
+    const lg = LG();
+    if (lg && lg.setBrightness){ try { lg.setBrightness(b); } catch (_) {} }
+    else $('#pDim').style.opacity = String((1 - b) * 0.82);
+    return b;
+  }
+  function applyVolume(v){
+    v = clampNum(v, 0, 1);
+    pState.volume = v;
+    const lg = LG();
+    if (lg && lg.setVolume){ try { lg.setVolume(v); } catch (_) {} }
+    else { try { video.volume = v; } catch (_) {} }
+    return v;
+  }
+
+  /* ---------------- 全屏（手机横屏 + 隐藏系统栏） ---------------- */
+  function isPhoneLike(){
+    return window.matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 600;
+  }
+  function isFs(){ return !!document.fullscreenElement || fakeFs || $('#player').classList.contains('fs'); }
+  function updateFullLabel(){ $('#pFull').textContent = isFs() ? '退出全屏' : '全屏'; }
+  function enterFs(){
+    const pl = $('#player');
+    pl.classList.add('fs');
+    wakeControls();
+    const lg = LG();
+    if (lg){
+      fakeFs = true;
+      try { lg.enterPlayer(); } catch (_) {}
+      updateFullLabel();
+      return;
+    }
+    if (pl.requestFullscreen){
+      pl.requestFullscreen().then(() => {
+        if (isPhoneLike() && screen.orientation && screen.orientation.lock){
+          try { const p = screen.orientation.lock('landscape'); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+        }
+        updateFullLabel();
+      }).catch(() => {
+        if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+        else { pl.classList.remove('fs'); updateFullLabel(); toast('这个浏览器不支持全屏'); }
+      });
+    } else if (video.webkitEnterFullscreen){
+      try { video.webkitEnterFullscreen(); } catch (_) { pl.classList.remove('fs'); updateFullLabel(); }
+    } else {
+      pl.classList.remove('fs');
+      updateFullLabel();
+      toast('这个浏览器不支持全屏');
+    }
+  }
+  function exitFs(){
+    const pl = $('#player');
+    const lg = LG();
+    if (lg && lg.exitPlayer){ try { lg.exitPlayer(); } catch (_) {} }
+    fakeFs = false;
+    if (document.fullscreenElement){ try { document.exitFullscreen(); } catch (_) {} }
+    if (document.webkitFullscreenElement && document.webkitExitFullscreen){ try { document.webkitExitFullscreen(); } catch (_) {} }
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (_) {}
+    pl.classList.remove('fs');
+    updateFullLabel();
+    wakeControls();
+  }
+  document.addEventListener('fullscreenchange', () => {
+    const pl = $('#player');
+    if (document.fullscreenElement){
+      if (pl.classList.contains('show')) pl.classList.add('fs');
+    } else if (!fakeFs && pl.classList.contains('fs')){
+      pl.classList.remove('fs');
+      try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (_) {}
+    }
+    updateFullLabel();
+  });
+
+  /* ---------------- 手势：长按加速 / 拖动快进 / 上下滑亮度音量 ---------------- */
+  const G_HOLD_DELAY = 320;
+  const G_HOLD_STAGE2 = 1400;
+  const pG = $('#pGesture');
+  function seekTime(t){
+    if (!isFinite(video.duration) || video.duration <= 0) return;
+    const target = clampNum(t, 0, Math.max(0, video.duration - 0.3));
+    try { video.currentTime = target; } catch (_) {}
+    updateBar();
+  }
+  function gCancel(){
+    const g = pState.gesture;
+    if (!g) return;
+    clearTimeout(g.holdTimer);
+    clearTimeout(g.holdTimer2);
+    if (g.mode === 'hold'){ video.playbackRate = pState.speed; hideHud(150); }
+    else if (g.mode === 'seek'){ updateBar(); hideHud(0); }
+    else if (g.mode) hideHud(250);
+    pState.gesture = null;
+    try { pG.releasePointerCapture(g.id); } catch (_) {}
+    if (pState.item) wakeControls();
+  }
+  pG.addEventListener('contextmenu', e => e.preventDefault());
+  pG.addEventListener('pointerdown', e => {
+    if (!pState.item) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (pState.gesture) gCancel();
+    const rect = $('#player').getBoundingClientRect();
+    const g = pState.gesture = {
+      id: e.pointerId, mode: '', x0: e.clientX, y0: e.clientY, t0: performance.now(),
+      rect, dur: isFinite(video.duration) ? video.duration : 0,
+      startTime: video.currentTime, target: video.currentTime,
+      holdTimer: 0, holdTimer2: 0,
+      side: (e.clientX - rect.left) < rect.width / 2 ? 'left' : 'right'
+    };
+    try { pG.setPointerCapture(e.pointerId); } catch (_) {}
+    g.holdTimer = setTimeout(() => {
+      if (pState.gesture !== g || g.mode !== '') return;
+      g.mode = 'hold';
+      g.holdTimer = 0;
+      video.playbackRate = 2.0;
+      showHud('', '2.0x', '松开恢复正常速度', null);
+      g.holdTimer2 = setTimeout(() => {
+        if (pState.gesture !== g || g.mode !== 'hold') return;
+        video.playbackRate = 3.0;
+        showHud('', '3.0x', '松开恢复正常速度', null);
+      }, G_HOLD_STAGE2);
+    }, G_HOLD_DELAY);
+  });
+  pG.addEventListener('pointermove', e => {
+    const g = pState.gesture;
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (!g.mode){
+      if (Math.max(ax, ay) < 10) return;
+      clearTimeout(g.holdTimer); g.holdTimer = 0;
+      if (ax > ay){
+        if (!g.dur) return;
+        g.mode = 'seek';
+        g.span = Math.min(120, Math.max(20, g.dur * 0.4));
+      } else {
+        g.mode = g.side === 'left' ? 'brightness' : 'volume';
+        g.baseBright = pState.brightness;
+        g.baseVol = pState.volume;
+        g.range = Math.max(140, g.rect.height * 0.7);
+      }
+      hideControlsNow();
+    }
+    if (g.mode === 'seek'){
+      const target = clampNum(g.startTime + dx / g.rect.width * g.span, 0, Math.max(0, g.dur - 0.3));
+      g.target = target;
+      const delta = target - g.startTime;
+      $('#pFill').style.width = (target / g.dur * 100) + '%';
+      $('#pCur').textContent = fmtTime(target);
+      showHud('', (delta >= 0 ? '+' : '−') + fmtTime(Math.abs(delta)), fmtTime(target) + ' / ' + fmtTime(g.dur), null);
+    } else if (g.mode === 'brightness'){
+      const b = applyBrightness(g.baseBright - dy / g.range * 0.92);
+      showHud('亮度', Math.round(b * 100) + '%', '', b);
+    } else if (g.mode === 'volume'){
+      const v = applyVolume(g.baseVol - dy / g.range);
+      showHud('音量', Math.round(v * 100) + '%', '', v);
+    }
+  });
+  pG.addEventListener('pointerup', e => {
+    const g = pState.gesture;
+    if (!g || e.pointerId !== g.id) return;
+    clearTimeout(g.holdTimer); clearTimeout(g.holdTimer2);
+    pState.gesture = null;
+    try { pG.releasePointerCapture(g.id); } catch (_) {}
+    if (!g.mode){
+      toggleControls();
+      return;
+    }
+    if (g.mode === 'hold'){
+      video.playbackRate = pState.speed;
+      hideHud(260);
+      wakeControls();
+    } else if (g.mode === 'seek'){
+      seekTime(g.target);
+      hideHud(320);
+      wakeControls();
+    } else {
+      hideHud(650);
+      wakeControls();
+    }
+  });
+  pG.addEventListener('pointercancel', e => {
+    const g = pState.gesture;
+    if (g && e.pointerId === g.id) gCancel();
+  });
   function streamOf(item, ep){
     if (!item) return '';
     if (item.type === 'series'){
@@ -1048,6 +1306,7 @@
     $('#pEpName').textContent = e ? `第 ${pState.ep} 集 · ${e.title || ''}` : '';
   }
   function updateBar(){
+    if (pState.gesture && pState.gesture.mode === 'seek') return;
     const d = video.duration;
     if (isFinite(d) && d > 0){
       $('#pFill').style.width = (video.currentTime / d * 100) + '%';
@@ -1129,8 +1388,22 @@
     $('#pEps').classList.toggle('hidden', item.type !== 'series');
     updateEpUI();
     renderEps();
+    pState.brightness = 1;
+    pState.volume = 1;
+    const lgOpen = LG();
+    if (lgOpen){
+      try { pState.brightness = clampNum(Number(lgOpen.getBrightness()), 0.05, 1) || 0.5; } catch (_) {}
+      try { pState.volume = clampNum(Number(lgOpen.getVolume()), 0, 1); } catch (_) {}
+    } else {
+      try { pState.volume = clampNum(Number(video.volume), 0, 1); } catch (_) {}
+    }
+    $('#pDim').style.opacity = '0';
+    hideHud(0);
+    $('#player').classList.remove('fs', 'ctl-hidden');
+    updateFullLabel();
     $('#player').classList.add('show');
     loadStream(resume ? saved.progress : 0);
+    wakeControls();
   }
   function saveProgress(force){
     const it = pState.item;
@@ -1150,14 +1423,24 @@
   }
   function closePlayer(){
     saveProgress(true);
+    gCancel();
+    clearTimeout(pState.ctlTimer);
     destroyHls();
     video.pause();
+    video.playbackRate = pState.speed = 1;
     video.removeAttribute('src');
     video.load();
     hideMsg();
+    hideHud(0);
     pState.item = null;
-    $('#player').classList.remove('show');
+    const pl = $('#player');
+    const lg = LG();
+    if (lg && lg.exitPlayer){ try { lg.exitPlayer(); } catch (_) {} }
+    fakeFs = false;
     if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} }
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (_) {}
+    pl.classList.remove('show', 'fs', 'ctl-hidden');
+    $('#pDim').style.opacity = '0';
     renderWatch();
   }
   function setToggleIcon(){ $('#pToggle').innerHTML = video.paused ? ICON_PLAY : ICON_PAUSE; }
@@ -1174,8 +1457,16 @@
     updateBar(); saveProgress(false);
     if (!video.paused && video.readyState >= 3 && $('#pMsg').textContent.indexOf('失败') < 0) hideMsg();
   });
-  video.addEventListener('play', setToggleIcon);
-  video.addEventListener('pause', setToggleIcon);
+  video.addEventListener('play', () => { setToggleIcon(); wakeControls(); });
+  video.addEventListener('pause', () => { setToggleIcon(); wakeControls(); });
+  video.addEventListener('webkitendfullscreen', () => {
+    const pl = $('#player');
+    if (!document.fullscreenElement && !fakeFs && pl.classList.contains('fs')){
+      pl.classList.remove('fs');
+      updateFullLabel();
+      wakeControls();
+    }
+  });
   video.addEventListener('playing', hideMsg);
   video.addEventListener('canplay', hideMsg);
   video.addEventListener('waiting', () => showMsg('缓冲中…'));
@@ -1199,6 +1490,9 @@
   });
 
   $('#pBack').addEventListener('click', closePlayer);
+  $('#player').addEventListener('click', e => {
+    if (e.target.closest('.p-top,.p-bottom,.p-center')) wakeControls();
+  });
   $('#pToggle').addEventListener('click', () => {
     if (!pState.item) return;
     if (video.error){ loadStream(pState.pendingSeek || 0); return; }
@@ -1207,8 +1501,7 @@
   });
   function seekRatio(ratio){
     if (!isFinite(video.duration) || video.duration <= 0) return;
-    video.currentTime = Math.min(video.duration - 0.5, Math.max(0, video.duration * ratio));
-    updateBar();
+    seekTime(video.duration * ratio);
   }
   $('#pBar').addEventListener('click', e => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -1230,16 +1523,8 @@
     toast(on ? '已取消收藏' : '已收藏');
   });
   $('#pFull').addEventListener('click', () => {
-    const el = $('#player');
-    if (document.fullscreenElement){
-      try { document.exitFullscreen(); } catch (_) {}
-    } else if (el.requestFullscreen){
-      el.requestFullscreen().catch(() => { if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); });
-    } else if (video.webkitEnterFullscreen){
-      video.webkitEnterFullscreen();
-    } else {
-      toast('这个浏览器不支持全屏');
-    }
+    wakeControls();
+    if (isFs()) exitFs(); else enterFs();
   });
 
   /* ---------------- 对话记录 ---------------- */
@@ -1523,7 +1808,7 @@
   bindHold($('#vHold'), 'sheet', () => toast('按住不放，再说话'));
 
   /* ---------------- 版本与更新 ---------------- */
-  const APP_VERSION = '1.0.2';
+  const APP_VERSION = '1.0.3';
   const UPDATE_RELEASE_API = 'https://api.github.com/repos/cy1380990555-gif/AI-TV/releases/latest';
   const UPDATE_CACHE_KEY = 'lg_update_v2';
   const upd = { checking: false, info: null };
@@ -1787,6 +2072,7 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' || (e.key === 'Backspace' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName))){
       e.preventDefault();
+      if ($('#player').classList.contains('show') && isFs()) return exitFs();
       return closeTopLayer();
     }
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
