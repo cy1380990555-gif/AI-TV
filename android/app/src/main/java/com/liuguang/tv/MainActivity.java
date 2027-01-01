@@ -8,8 +8,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInstaller;
 import android.graphics.Color;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -232,6 +234,83 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public void checkUpdate() {
       ui.post(() -> startCheck(true));
+    }
+
+    /* 播放器全屏：手机横屏 + 隐藏状态栏/导航栏；退出时恢复 */
+    @JavascriptInterface public void enterPlayer() {
+      ui.post(() -> {
+        boolean touch = getPackageManager().hasSystemFeature("android.hardware.touchscreen");
+        setRequestedOrientation(touch
+          ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+          : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(
+          View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+          | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+          | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+          | View.SYSTEM_UI_FLAG_FULLSCREEN
+          | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+      });
+    }
+    @JavascriptInterface public void exitPlayer() {
+      ui.post(() -> {
+        boolean touch = getPackageManager().hasSystemFeature("android.hardware.touchscreen");
+        setRequestedOrientation(touch
+          ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+          : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(lp);
+      });
+    }
+
+    /* 播放器亮度与音量：左侧上下滑调亮度，右侧上下滑调音量 */
+    @JavascriptInterface public float getBrightness() {
+      try {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        if (lp.screenBrightness >= 0f) return Math.max(0.05f, Math.min(1f, lp.screenBrightness));
+      } catch (Exception ignored) {}
+      try {
+        int v = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+        return Math.max(0.05f, Math.min(1f, v / 255f));
+      } catch (Exception e) {
+        return 0.5f;
+      }
+    }
+    @JavascriptInterface public void setBrightness(final float v) {
+      ui.post(() -> {
+        try {
+          WindowManager.LayoutParams lp = getWindow().getAttributes();
+          lp.screenBrightness = (v < 0f)
+            ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            : Math.max(0.02f, Math.min(1f, v));
+          getWindow().setAttributes(lp);
+        } catch (Exception ignored) {}
+      });
+    }
+    @JavascriptInterface public float getVolume() {
+      try {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return 1f;
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        return max > 0 ? Math.max(0f, Math.min(1f, (float) cur / max)) : 1f;
+      } catch (Exception e) {
+        return 1f;
+      }
+    }
+    @JavascriptInterface public void setVolume(final float v) {
+      ui.post(() -> {
+        try {
+          AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+          if (am == null) return;
+          int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+          int idx = Math.round(Math.max(0f, Math.min(1f, v)) * max);
+          am.setStreamVolume(AudioManager.STREAM_MUSIC, idx, 0);
+        } catch (Exception ignored) {}
+      });
     }
   }
 
