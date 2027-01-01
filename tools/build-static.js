@@ -56,6 +56,7 @@ html = html
   .replace('href="/manifest.webmanifest"', 'href="manifest.webmanifest"')
   .replace('href="/icon.png"', 'href="icon.png"')
   .replace('src="/vendor/hls.min.js"', 'src="hls.min.js"')
+  .replace("fetch('/api/catalog'", "fetch('catalog.json'")
   .replace("if ('serviceWorker' in navigator){", "if (false && 'serviceWorker' in navigator){");
 const marker = '  /* ---------------- 启动 ---------------- */';
 if (!html.includes(marker)) throw new Error('index.html 里找不到启动标记');

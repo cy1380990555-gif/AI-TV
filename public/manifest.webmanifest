@@ -2,13 +2,13 @@
   "name": "流光 · AI 视频播放器",
   "short_name": "流光",
   "description": "个人自用的 AI 找片和视频播放器",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#070708",
   "theme_color": "#070708",
   "icons": [
-    { "src": "/icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" },
-    { "src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
