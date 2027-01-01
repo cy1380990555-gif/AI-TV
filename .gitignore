@@ -4,5 +4,6 @@ shots/
 data/sources.json
 data/subs.json
 data/subs/
+data/llm.json
 *.log
 .DS_Store

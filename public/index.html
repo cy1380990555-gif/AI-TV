@@ -1726,7 +1726,8 @@
     const r = await fetch('/api/catalog', { cache: 'no-store' });
     if (!r.ok) throw new Error('片库加载失败');
     const d = await r.json();
-    ITEMS = Array.isArray(d.items) ? d.items : [];
+    const list = Array.isArray(d) ? d : d.items;
+    ITEMS = Array.isArray(list) ? list : [];
     GENRES = Array.isArray(d.genres) ? d.genres : [];
     AI_INFO = { on: !!d.ai, model: d.model || null };
     SUBS = Array.isArray(d.subs) ? d.subs : [];

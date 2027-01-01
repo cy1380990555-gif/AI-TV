@@ -11,6 +11,7 @@
  *   LLM_BASE_URL  例如 https://api.example.com/v1
  *   LLM_API_KEY
  *   LLM_MODEL
+ * 也可以写在 data/llm.json：{"base":"...","key":"...","model":"..."}（环境变量优先）
  */
 const http = require('http');
 const fs = require('fs');
@@ -107,10 +108,11 @@ function allGenres() {
 }
 
 /* ---------------- AI ---------------- */
+const llmFile = readJson(path.join(DATA_DIR, 'llm.json'), {});
 const AI = {
-  base: (process.env.LLM_BASE_URL || '').replace(/\/+$/, ''),
-  key: process.env.LLM_API_KEY || '',
-  model: process.env.LLM_MODEL || ''
+  base: (process.env.LLM_BASE_URL || llmFile.base || '').replace(/\/+$/, ''),
+  key: process.env.LLM_API_KEY || llmFile.key || '',
+  model: process.env.LLM_MODEL || llmFile.model || ''
 };
 const aiEnabled = () => !!(AI.base && AI.key && AI.model);
 
@@ -150,7 +152,12 @@ async function aiRecommend(q, items) {
   const data = await res.json();
   const raw = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
   if (!raw) throw new Error('AI 没有返回内容');
-  const parsed = JSON.parse(raw);
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch (_) {
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('AI 返回的不是 JSON');
+    parsed = JSON.parse(m[0]);
+  }
   const ids = (Array.isArray(parsed.ids) ? parsed.ids : [])
     .map(String).filter(id => items.some(it => it.id === id)).slice(0, 5);
   if (!ids.length) throw new Error('AI 没有给出片库里的影片');
